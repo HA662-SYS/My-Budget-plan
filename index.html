@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Budget — Personal Finance & Expense Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://www.payhere.lk/lib/payhere.js"></script>
+  <!-- Firebase SDKs (Compat for easy single-file setup) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen antialiased">
+
+  <!-- Top Navigation -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-emerald-600 text-white font-bold flex items-center justify-center text-sm shadow-sm">
+          MB
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-bold text-slate-900 text-base leading-none">My Budget</span>
+            <span id="planBadge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+              Local / Trial
+            </span>
+          </div>
+          <p id="cycleLabel" class="text-[11px] text-slate-500 mt-0.5">Cycle: 1st – End of Month</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="upgradeBtn" onclick="openUpgradeModal()" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white transition cursor-pointer">
+          Upgrade Pro
+        </button>
+        <button onclick="openSettingsModal()" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition cursor-pointer">
+          Settings
+        </button>
+        <button id="authActionBtn" onclick="openAuthModal()" class="text-xs font-medium px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer">
+          Sign In
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="max-w-6xl mx-auto px-3 sm:px-5 py-4 space-y-4">
+
+    <!-- Trial / Status Banner -->
+    <div id="statusBanner" class="bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+      <span id="statusText">Running in browser storage. Sign in to sync with Firebase Cloud or start your 7-day trial.</span>
+      <button onclick="exportCSV()" class="font-semibold text-indigo-700 hover:underline cursor-pointer">Export CSV</button>
+    </div>
+
+    <!-- Top Summary Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Cycle Income</p>
+        <p id="totalIncome" class="text-lg sm:text-xl font-bold text-emerald-600 mt-1">0.00</p>
+        <p id="incomeCount" class="text-[11px] text-slate-400 mt-0.5">0 income entries</p>
+      </div>
+
+      <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Cycle Expense</p>
+        <p id="totalExpense" class="text-lg sm:text-xl font-bold text-rose-600 mt-1">0.00</p>
+        <p id="expenseCount" class="text-[11px] text-slate-400 mt-0.5">0 expense entries</p>
+      </div>
+
+      <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Remaining Budget</p>
+        <p id="remainingBudget" class="text-lg sm:text-xl font-bold text-slate-900 mt-1">0.00</p>
+        <p id="remainingHint" class="text-[11px] text-slate-400 mt-0.5">Income minus expenses</p>
+      </div>
+
+      <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+        <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Split Ratio</p>
+        <p id="splitSummary" class="text-base sm:text-lg font-bold text-indigo-600 mt-1">50% / 30% / 20%</p>
+        <p class="text-[11px] text-slate-400 mt-0.5">Essential · Lifestyle · Saving</p>
+      </div>
+    </section>
+
+    <!-- 3 Budget Buckets (Essential / Lifestyle / Saving) -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <!-- Essential -->
+      <div id="card-essential" class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-800">1. Essential (<span id="pct-essential">50</span>%)</span>
+          <span id="badge-essential" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">OK</span>
+        </div>
+        <div class="mt-2 flex items-baseline justify-between text-xs">
+          <span class="text-slate-500">Spent: <strong id="spent-essential" class="text-slate-800">0.00</strong></span>
+          <span class="text-slate-500">Limit: <strong id="limit-essential" class="text-slate-800">0.00</strong></span>
+        </div>
+        <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden mt-2">
+          <div id="bar-essential" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <p class="text-[11px] text-slate-500 mt-1.5">Left: <strong id="left-essential" class="text-emerald-700">0.00</strong></p>
+      </div>
+
+      <!-- Lifestyle -->
+      <div id="card-lifestyle" class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-800">2. Lifestyle (<span id="pct-lifestyle">30</span>%)</span>
+          <span id="badge-lifestyle" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">OK</span>
+        </div>
+        <div class="mt-2 flex items-baseline justify-between text-xs">
+          <span class="text-slate-500">Spent: <strong id="spent-lifestyle" class="text-slate-800">0.00</strong></span>
+          <span class="text-slate-500">Limit: <strong id="limit-lifestyle" class="text-slate-800">0.00</strong></span>
+        </div>
+        <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden mt-2">
+          <div id="bar-lifestyle" class="h-full bg-indigo-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <p class="text-[11px] text-slate-500 mt-1.5">Left: <strong id="left-lifestyle" class="text-indigo-700">0.00</strong></p>
+      </div>
+
+      <!-- Saving -->
+      <div id="card-saving" class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-800">3. Saving (<span id="pct-saving">20</span>%)</span>
+          <span id="badge-saving" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">Target</span>
+        </div>
+        <div class="mt-2 flex items-baseline justify-between text-xs">
+          <span class="text-slate-500">Allocated: <strong id="spent-saving" class="text-slate-800">0.00</strong></span>
+          <span class="text-slate-500">Goal: <strong id="limit-saving" class="text-slate-800">0.00</strong></span>
+        </div>
+        <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden mt-2">
+          <div id="bar-saving" class="h-full bg-amber-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <p class="text-[11px] text-slate-500 mt-1.5">Remaining Goal: <strong id="left-saving" class="text-amber-700">0.00</strong></p>
+      </div>
+    </section>
+
+    <!-- Entry Forms + Chart -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Add Transaction Form -->
+      <div class="lg:col-span-7 bg-white rounded-xl p-4 border border-slate-200 shadow-2xs">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold text-slate-900">Add Income or Expense</h2>
+          <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+            <button type="button" id="tabExpense" onclick="setEntryType('expense')" class="px-3 py-1 rounded-md font-semibold bg-white text-rose-600 shadow-2xs cursor-pointer">
+              Expense
+            </button>
+            <button type="button" id="tabIncome" onclick="setEntryType('income')" class="px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900 cursor-pointer">
+              Income
+            </button>
+          </div>
+        </div>
+
+        <form id="entryForm" onsubmit="handleAddEntry(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <input type="hidden" id="entryType" value="expense" />
+
+          <div>
+            <label class="block font-medium text-slate-600 mb-1">Date</label>
+            <input type="date" id="entryDate" required class="w-full rounded-lg border border-slate-300 px-2.5 py-2 focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div>
+            <label class="block font-medium text-slate-600 mb-1">Amount</label>
+            <input type="number" step="0.01" min="0.01" id="entryAmount" placeholder="0.00" required class="w-full rounded-lg border border-slate-300 px-2.5 py-2 focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div id="categoryField">
+            <label class="block font-medium text-slate-600 mb-1">Category</label>
+            <select id="entryCategory" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 bg-white focus:outline-none focus:border-emerald-500">
+              <option value="essential">Essential</option>
+              <option value="lifestyle">Lifestyle</option>
+              <option value="saving">Saving</option>
+            </select>
+          </div>
+
+          <div class="sm:col-span-1" id="reasonField">
+            <label class="block font-medium text-slate-600 mb-1">Reason / Source</label>
+            <input type="text" id="entryReason" placeholder="e.g. Groceries, Salary, Fuel" required class="w-full rounded-lg border border-slate-300 px-2.5 py-2 focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div class="sm:col-span-2 flex justify-end pt-1">
+            <button type="submit" id="submitEntryBtn" class="w-full sm:w-auto px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold transition cursor-pointer">
+              Save Expense
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Visual Chart -->
+      <div class="lg:col-span-5 bg-white rounded-xl p-4 border border-slate-200 shadow-2xs flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-slate-900">Budget vs Usage</h2>
+          <span class="text-[11px] text-slate-400">Current Cycle</span>
+        </div>
+        <div class="h-44 flex items-center justify-center relative">
+          <canvas id="budgetChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Transactions Table -->
+    <section class="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 class="text-sm font-bold text-slate-900">Transactions in Current Cycle</h2>
+        <div class="flex items-center gap-2 text-xs">
+          <select id="filterCategory" onchange="renderAll()" class="rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white">
+            <option value="all">All Types & Categories</option>
+            <option value="income">Income Only</option>
+            <option value="essential">Essential</option>
+            <option value="lifestyle">Lifestyle</option>
+            <option value="saving">Saving</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto scrollbar-thin">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-slate-200 text-slate-500">
+              <th class="py-2 pr-3 font-semibold">Date</th>
+              <th class="py-2 px-3 font-semibold">Reason</th>
+              <th class="py-2 px-3 font-semibold">Category</th>
+              <th class="py-2 px-3 font-semibold text-right">Amount</th>
+              <th class="py-2 pl-3 font-semibold text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="transactionsBody" class="divide-y divide-slate-100">
+            <tr>
+              <td colspan="5" class="py-6 text-center text-slate-400">No transactions yet. Add your income or expense above.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings Modal (Cycle Day & Percentages) -->
+  <div id="settingsModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Budget Cycle & Split Settings</h3>
+        <button onclick="closeModal('settingsModal')" class="text-slate-400 hover:text-slate-700 text-lg leading-none cursor-pointer">&times;</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Cycle Start Day (1–28, e.g. Payday on 10th)</label>
+          <input type="number" min="1" max="28" id="cfgCycleDay" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <p class="text-[11px] text-slate-500 mt-1">Example: Setting 10 runs each cycle from the 10th to the 9th of next month.</p>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Essential %</label>
+            <input type="number" min="0" max="100" id="cfgEssential" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Lifestyle %</label>
+            <input type="number" min="0" max="100" id="cfgLifestyle" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Saving %</label>
+            <input type="number" min="0" max="100" id="cfgSaving" class="w-full rounded-lg border border-slate-300 px-2.5 py-2" />
+          </div>
+        </div>
+        <p id="pctError" class="text-[11px] text-rose-600 hidden">Percentages should total 100%.</p>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeModal('settingsModal')" class="px-3.5 py-2 rounded-lg text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 cursor-pointer">Cancel</button>
+        <button onclick="saveSettings()" class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 cursor-pointer">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auth Modal (Firebase Email/Password) -->
+  <div id="authModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Account & Cloud Sync</h3>
+        <button onclick="closeModal('authModal')" class="text-slate-400 hover:text-slate-700 text-lg leading-none cursor-pointer">&times;</button>
+      </div>
+
+      <div id="loggedOutView" class="space-y-3 text-xs">
+        <p class="text-slate-500">Sign in or create an account to save data in Firebase Firestore across devices.</p>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Email</label>
+          <input type="email" id="authEmail" placeholder="you@example.com" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Password</label>
+          <input type="password" id="authPassword" placeholder="At least 6 characters" class="w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </div>
+        <p id="authMessage" class="text-[11px] text-rose-600"></p>
+        <div class="flex gap-2 pt-1">
+          <button onclick="signInUser()" class="flex-1 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer">Sign In</button>
+          <button onclick="signUpUser()" class="flex-1 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold cursor-pointer">Create Account</button>
+        </div>
+      </div>
+
+      <div id="loggedInView" class="hidden space-y-3 text-xs">
+        <p class="text-slate-700">Signed in as: <strong id="currentUserEmail"></strong></p>
+        <p class="text-slate-500">Premium Status: <strong id="modalProStatus">Inactive</strong></p>
+        <button onclick="signOutUser()" class="w-full py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold border border-rose-200 cursor-pointer">Sign Out</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Upgrade Modal (PayHere) -->
+  <div id="upgradeModal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Upgrade to My Budget Pro</h3>
+        <button onclick="closeModal('upgradeModal')" class="text-slate-400 hover:text-slate-700 text-lg leading-none cursor-pointer">&times;</button>
+      </div>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Unlock unlimited cloud sync and lifetime access for <strong>LKR 1,500</strong> via PayHere (Cards, eZ Cash, mCash, Bank Transfer).
+      </p>
+      <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 text-xs space-y-1">
+        <div class="flex justify-between"><span class="text-slate-500">Plan</span><strong>Lifetime Access</strong></div>
+        <div class="flex justify-between"><span class="text-slate-500">Price</span><strong>LKR 1,500.00</strong></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="closeModal('upgradeModal')" class="px-3.5 py-2 rounded-lg text-xs font-medium text-slate-600 bg-slate-100 cursor-pointer">Later</button>
+        <button onclick="startPayHerePayment()" class="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-amber-500 hover:bg-amber-600 cursor-pointer">Pay with PayHere</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 1. Replace with your Firebase Project Config from Firebase Console
+    const firebaseConfig = {
+      apiKey: "YOUR_FIREBASE_API_KEY",
+      authDomain: "YOUR_PROJECT.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    // 2. Replace with your PayHere Merchant ID from payhere.lk
+    const PAYHERE_MERCHANT_ID = "YOUR_MERCHANT_ID";
+
+    const STORAGE_KEY = "my_budget_state_v1";
+    const defaultState = {
+      settings: { cycleStartDay: 1, essentialPct: 50, lifestylePct: 30, savingPct: 20 },
+      entries: [],
+      trialStart: Date.now(),
+      isPro: false
+    };
+
+    let state = loadLocalState();
+    let chartInstance = null;
+    let firebaseReady = false;
+    let auth = null;
+    let db = null;
+    let currentUser = null;
+
+    function initFirebase() {
+      try {
+        if (!firebaseConfig.apiKey || firebaseConfig.apiKey === "YOUR_FIREBASE_API_KEY") {
+          return;
+        }
+        firebase.initializeApp(firebaseConfig);
+        auth = firebase.auth();
+        db = firebase.firestore();
+        firebaseReady = true;
+
+        auth.onAuthStateChanged(async (user) => {
+          currentUser = user;
+          updateAuthUI();
+          if (user) {
+            await loadCloudData(user.uid);
+          }
+          renderAll();
+        });
+      } catch (e) {
+        console.warn("Firebase init skipped:", e.message);
+      }
+    }
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(defaultState);
+        const parsed = JSON.parse(raw);
+        return {
+          settings: { ...defaultState.settings, ...(parsed.settings || {}) },
+          entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+          trialStart: parsed.trialStart || Date.now(),
+          isPro: Boolean(parsed.isPro)
+        };
+      } catch {
+        return structuredClone(defaultState);
+      }
+    }
+
+    async function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (firebaseReady && db && currentUser) {
+        try {
+          await db.collection("users").doc(currentUser.uid).set({
+            settings: state.settings,
+            entries: state.entries,
+            trialStart: state.trialStart,
+            isPro: state.isPro,
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+        } catch (err) {
+          console.error("Cloud save failed:", err);
+        }
+      }
+    }
+
+    async function loadCloudData(uid) {
+      try {
+        const doc = await db.collection("users").doc(uid).get();
+        if (doc.exists) {
+          const data = doc.data();
+          state.settings = { ...defaultState.settings, ...(data.settings || {}) };
+          state.entries = Array.isArray(data.entries) ? data.entries : state.entries;
+          state.isPro = Boolean(data.isPro);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        }
+      } catch (err) {
+        console.error("Cloud load failed:", err);
+      }
+    }
+
+    function getCycleRange(refDate = new Date()) {
+      const startDay = Math.min(28, Math.max(1, Number(state.settings.cycleStartDay) || 1));
+      const y = refDate.getFullYear();
+      const m = refDate.getMonth();
+      const d = refDate.getDate();
+
+      let start, end;
+      if (d >= startDay) {
+        start = new Date(y, m, startDay, 0, 0, 0, 0);
+        end = new Date(y, m + 1, startDay, 0, 0, 0, 0);
+      } else {
+        start = new Date(y, m - 1, startDay, 0, 0, 0, 0);
+        end = new Date(y, m, startDay, 0, 0, 0, 0);
+      }
+      return { start, end };
+    }
+
+    function formatDateShort(dateObj) {
+      return dateObj.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+    }
+
+    function formatMoney(val) {
+      return Number(val || 0).toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    }
+
+    function setEntryType(type) {
+      document.getElementById("entryType").value = type;
+      const isExpense = type === "expense";
+      document.getElementById("tabExpense").className = isExpense
+        ? "px-3 py-1 rounded-md font-semibold bg-white text-rose-600 shadow-2xs cursor-pointer"
+        : "px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900 cursor-pointer";
+      document.getElementById("tabIncome").className = !isExpense
+        ? "px-3 py-1 rounded-md font-semibold bg-white text-emerald-600 shadow-2xs cursor-pointer"
+        : "px-3 py-1 rounded-md font-semibold text-slate-600 hover:text-slate-900 cursor-pointer";
+      document.getElementById("categoryField").style.display = isExpense ? "block" : "none";
+      const btn = document.getElementById("submitEntryBtn");
+      btn.textContent = isExpense ? "Save Expense" : "Save Income";
+      btn.className = isExpense
+        ? "w-full sm:w-auto px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold transition cursor-pointer"
+        : "w-full sm:w-auto px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition cursor-pointer";
+    }
+
+    async function handleAddEntry(e) {
+      e.preventDefault();
+      const type = document.getElementById("entryType").value;
+      const date = document.getElementById("entryDate").value;
+      const amount = parseFloat(document.getElementById("entryAmount").value);
+      const reason = document.getElementById("entryReason").value.trim();
+      const category = type === "expense" ? document.getElementById("entryCategory").value : "income";
+
+      if (!date || isNaN(amount) || amount <= 0 || !reason) return;
+
+      state.entries.unshift({
+        id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        type,
+        date,
+        amount,
+        reason,
+        category
+      });
+
+      await saveState();
+      document.getElementById("entryAmount").value = "";
+      document.getElementById("entryReason").value = "";
+      renderAll();
+    }
+
+    async function deleteEntry(id) {
+      state.entries = state.entries.filter((item) => item.id !== id);
+      await saveState();
+      renderAll();
+    }
+
+    function openSettingsModal() {
+      document.getElementById("cfgCycleDay").value = state.settings.cycleStartDay;
+      document.getElementById("cfgEssential").value = state.settings.essentialPct;
+      document.getElementById("cfgLifestyle").value = state.settings.lifestylePct;
+      document.getElementById("cfgSaving").value = state.settings.savingPct;
+      document.getElementById("pctError").classList.add("hidden");
+      openModal("settingsModal");
+    }
+
+    async function saveSettings() {
+      const cycleStartDay = Math.min(28, Math.max(1, parseInt(document.getElementById("cfgCycleDay").value, 10) || 1));
+      const essentialPct = parseInt(document.getElementById("cfgEssential").value, 10) || 0;
+      const lifestylePct = parseInt(document.getElementById("cfgLifestyle").value, 10) || 0;
+      const savingPct = parseInt(document.getElementById("cfgSaving").value, 10) || 0;
+
+      if (essentialPct + lifestylePct + savingPct !== 100) {
+        document.getElementById("pctError").classList.remove("hidden");
+        return;
+      }
+
+      state.settings = { cycleStartDay, essentialPct, lifestylePct, savingPct };
+      await saveState();
+      closeModal("settingsModal");
+      renderAll();
+    }
+
+    function openAuthModal() {
+      updateAuthUI();
+      openModal("authModal");
+    }
+
+    function updateAuthUI() {
+      const badge = document.getElementById("planBadge");
+      const authBtn = document.getElementById("authActionBtn");
+      const loggedOut = document.getElementById("loggedOutView");
+      const loggedIn = document.getElementById("loggedInView");
+
+      if (state.isPro) {
+        badge.textContent = "PRO";
+        badge.className = "text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300";
+      } else {
+        badge.textContent = currentUser ? "Cloud Free" : "Local";
+        badge.className = "text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200";
+      }
+
+      if (currentUser) {
+        authBtn.textContent = "Account";
+        loggedOut.classList.add("hidden");
+        loggedIn.classList.remove("hidden");
+        document.getElementById("currentUserEmail").textContent = currentUser.email;
+        document.getElementById("modalProStatus").textContent = state.isPro ? "Active (PRO)" : "Free";
+      } else {
+        authBtn.textContent = "Sign In";
+        loggedOut.classList.remove("hidden");
+        loggedIn.classList.add("hidden");
+      }
+    }
+
+    async function signInUser() {
+      const msg = document.getElementById("authMessage");
+      if (!firebaseReady) {
+        msg.textContent = "Add your firebaseConfig keys in code first.";
+        return;
+      }
+      const email = document.getElementById("authEmail").value.trim();
+      const pass = document.getElementById("authPassword").value;
+      try {
+        await auth.signInWithEmailAndPassword(email, pass);
+        msg.textContent = "";
+        closeModal("authModal");
+      } catch (e) {
+        msg.textContent = e.message;
+      }
+    }
+
+    async function signUpUser() {
+      const msg = document.getElementById("authMessage");
+      if (!firebaseReady) {
+        msg.textContent = "Add your firebaseConfig keys in code first.";
+        return;
+      }
+      const email = document.getElementById("authEmail").value.trim();
+      const pass = document.getElementById("authPassword").value;
+      try {
+        await auth.createUserWithEmailAndPassword(email, pass);
+        msg.textContent = "";
+        closeModal("authModal");
+      } catch (e) {
+        msg.textContent = e.message;
+      }
+    }
+
+    async function signOutUser() {
+      if (firebaseReady && auth) {
+        await auth.signOut();
+      }
+      closeModal("authModal");
+    }
+
+    function openUpgradeModal() {
+      openModal("upgradeModal");
+    }
+
+    function startPayHerePayment() {
+      if (!PAYHERE_MERCHANT_ID || PAYHERE_MERCHANT_ID === "YOUR_MERCHANT_ID") {
+        alert("Set your PAYHERE_MERCHANT_ID in the code first.");
+        return;
+      }
+      if (typeof payhere === "undefined") {
+        alert("PayHere SDK not loaded.");
+        return;
+      }
+
+      payhere.onCompleted = async function onCompleted(orderId) {
+        state.isPro = true;
+        await saveState();
+        closeModal("upgradeModal");
+        renderAll();
+        alert("Payment successful! Order ID: " + orderId);
+      };
+
+      payhere.onDismissed = function onDismissed() {};
+      payhere.onError = function onError(error) {
+        alert("Payment error: " + error);
+      };
+
+      const payment = {
+        sandbox: true,
+        merchant_id: PAYHERE_MERCHANT_ID,
+        return_url: window.location.href,
+        cancel_url: window.location.href,
+        notify_url: "",
+        order_id: "MB-" + Date.now(),
+        items: "My Budget Lifetime Pro",
+        amount: "1500.00",
+        currency: "LKR",
+        first_name: "Customer",
+        last_name: "User",
+        email: currentUser?.email || "customer@example.com",
+        phone: "0770000000",
+        address: "Colombo",
+        city: "Colombo",
+        country: "Sri Lanka"
+      };
+      payhere.startPayment(payment);
+    }
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove("hidden");
+      el.classList.add("flex");
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add("hidden");
+      el.classList.remove("flex");
+    }
+
+    function exportCSV() {
+      const { start, end } = getCycleRange();
+      const rows = [["Date", "Type", "Category", "Reason", "Amount"]];
+      state.entries.forEach((item) => {
+        const dt = new Date(item.date + "T00:00:00");
+        if (dt >= start && dt < end) {
+          rows.push([item.date, item.type, item.category, `"${item.reason.replace(/"/g, '""')}"`, item.amount]);
+        }
+      });
+      const csvContent = "data:text/csv;charset=utf-8," + rows.map((r) => r.join(",")).join("
+");
+      const link = document.createElement("a");
+      link.setAttribute("href", encodeURI(csvContent));
+      link.setAttribute("download", "my-budget-cycle.csv");
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    function updateBucketUI(key, spentOrAllocated, limit) {
+      const pct = limit > 0 ? Math.min(100, (spentOrAllocated / limit) * 100) : 0;
+      const rawPct = limit > 0 ? (spentOrAllocated / limit) * 100 : 0;
+      const left = Math.max(0, limit - spentOrAllocated);
+
+      document.getElementById(`spent-${key}`).textContent = formatMoney(spentOrAllocated);
+      document.getElementById(`limit-${key}`).textContent = formatMoney(limit);
+      document.getElementById(`left-${key}`).textContent = formatMoney(left);
+      document.getElementById(`bar-${key}`).style.width = `${pct.toFixed(1)}%`;
+
+      const badge = document.getElementById(`badge-${key}`);
+      const bar = document.getElementById(`bar-${key}`);
+
+      if (key === "saving") {
+        badge.textContent = rawPct >= 100 ? "Goal Met" : `${rawPct.toFixed(0)}%`;
+        bar.className = "h-full bg-amber-500 transition-all duration-300";
+        return;
+      }
+
+      if (rawPct >= 100) {
+        badge.textContent = "Over!";
+        badge.className = "text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700";
+        bar.className = "h-full bg-rose-600 transition-all duration-300";
+      } else if (rawPct >= 80) {
+        badge.textContent = `${rawPct.toFixed(0)}% Used`;
+        badge.className = "text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800";
+        bar.className = "h-full bg-amber-500 transition-all duration-300";
+      } else {
+        badge.textContent = `${rawPct.toFixed(0)}% Used`;
+        badge.className = "text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700";
+        bar.className = key === "essential" ? "h-full bg-emerald-500 transition-all duration-300" : "h-full bg-indigo-500 transition-all duration-300";
+      }
+    }
+
+    function updateChart(limits, spents) {
+      const ctx = document.getElementById("budgetChart").getContext("2d");
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: ["Essential", "Lifestyle", "Saving"],
+          datasets: [
+            {
+              label: "Allocated",
+              data: [limits.essential, limits.lifestyle, limits.saving],
+              backgroundColor: "#cbd5e1",
+              borderRadius: 6
+            },
+            {
+              label: "Actual",
+              data: [spents.essential, spents.lifestyle, spents.saving],
+              backgroundColor: ["#10b981", "#6366f1", "#f59e0b"],
+              borderRadius: 6
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } } },
+          scales: { y: { beginAtZero: true, ticks: { font: { size: 10 } } }, x: { ticks: { font: { size: 11 } } } }
+        }
+      });
+    }
+
+    function renderAll() {
+      const { start, end } = getCycleRange();
+      const endDisplay = new Date(end.getTime() - 86400000);
+      document.getElementById("cycleLabel").textContent = `Cycle: ${formatDateShort(start)} – ${formatDateShort(endDisplay)}`;
+
+      const { essentialPct, lifestylePct, savingPct } = state.settings;
+      document.getElementById("pct-essential").textContent = essentialPct;
+      document.getElementById("pct-lifestyle").textContent = lifestylePct;
+      document.getElementById("pct-saving").textContent = savingPct;
+      document.getElementById("splitSummary").textContent = `${essentialPct}% / ${lifestylePct}% / ${savingPct}%`;
+
+      const cycleEntries = state.entries.filter((item) => {
+        const dt = new Date(item.date + "T00:00:00");
+        return dt >= start && dt < end;
+      });
+
+      let incomeTotal = 0;
+      let incomeCount = 0;
+      let expenseTotal = 0;
+      let expenseCount = 0;
+      const spents = { essential: 0, lifestyle: 0, saving: 0 };
+
+      cycleEntries.forEach((item) => {
+        if (item.type === "income") {
+          incomeTotal += item.amount;
+          incomeCount++;
+        } else {
+          expenseTotal += item.amount;
+          expenseCount++;
+          if (spents[item.category] !== undefined) {
+            spents[item.category] += item.amount;
+          }
+        }
+      });
+
+      const limits = {
+        essential: (incomeTotal * essentialPct) / 100,
+        lifestyle: (incomeTotal * lifestylePct) / 100,
+        saving: (incomeTotal * savingPct) / 100
+      };
+
+      const remaining = incomeTotal - expenseTotal;
+      document.getElementById("totalIncome").textContent = formatMoney(incomeTotal);
+      document.getElementById("incomeCount").textContent = `${incomeCount} income entries`;
+      document.getElementById("totalExpense").textContent = formatMoney(expenseTotal);
+      document.getElementById("expenseCount").textContent = `${expenseCount} expense entries`;
+      document.getElementById("remainingBudget").textContent = formatMoney(remaining);
+      document.getElementById("remainingBudget").className =
+        `text-lg sm:text-xl font-bold mt-1 ${remaining < 0 ? "text-rose-600" : "text-slate-900"}`;
+
+      updateBucketUI("essential", spents.essential, limits.essential);
+      updateBucketUI("lifestyle", spents.lifestyle, limits.lifestyle);
+      updateBucketUI("saving", spents.saving, limits.saving);
+      updateChart(limits, spents);
+
+      const filter = document.getElementById("filterCategory").value;
+      const filtered = cycleEntries.filter((item) => {
+        if (filter === "all") return true;
+        if (filter === "income") return item.type === "income";
+        return item.type === "expense" && item.category === filter;
+      });
+
+      const tbody = document.getElementById("transactionsBody");
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400">No matching entries in this cycle.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map((item) => {
+          const isInc = item.type === "income";
+          const catLabel = isInc ? "Income" : item.category.charAt(0).toUpperCase() + item.category.slice(1);
+          const amtClass = isInc ? "text-emerald-600 font-semibold" : "text-rose-600 font-semibold";
+          const prefix = isInc ? "+" : "-";
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2 pr-3 whitespace-nowrap text-slate-600">${item.date}</td>
+              <td class="py-2 px-3 text-slate-800 font-medium">${escapeHtml(item.reason)}</td>
+              <td class="py-2 px-3 whitespace-nowrap">
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${isInc ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-700"}">${catLabel}</span>
+              </td>
+              <td class="py-2 px-3 whitespace-nowrap text-right ${amtClass}">${prefix}${formatMoney(item.amount)}</td>
+              <td class="py-2 pl-3 whitespace-nowrap text-right">
+                <button onclick="deleteEntry('${item.id}')" class="text-slate-400 hover:text-rose-600 font-semibold cursor-pointer">Delete</button>
+              </td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    document.getElementById("entryDate").value = new Date().toISOString().split("T")[0];
+    initFirebase();
+    renderAll();
+  </script>
+</body>
+</html>
